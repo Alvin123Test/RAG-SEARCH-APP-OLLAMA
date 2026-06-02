@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 interface PDFViewerModalProps {
   isOpen: boolean;
@@ -19,56 +19,24 @@ export default function PDFViewerModal({
   isPDF = true 
 }: PDFViewerModalProps) {
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'preview' | 'content'>('preview');
+  const [loading, setLoading] = useState(isPDF);
+  const [activeTab, setActiveTab] = useState<'preview' | 'content'>(isPDF ? 'preview' : 'content');
   const [text, setText] = useState<string>('');
-  const [textLoading, setTextLoading] = useState(false);
+  const [textLoading, setTextLoading] = useState(!isPDF && Boolean(documentId));
   const [textError, setTextError] = useState<string | null>(null);
 
   useEffect(() => {
-    document.body.style.overflow = isOpen ? 'hidden' : 'unset';
-    if (isOpen) { 
-      setError(null); 
-      setLoading(true); 
-      setActiveTab(isPDF ? 'preview' : 'content'); 
-      setText(''); 
-      setTextError(null); 
-    }
+    if (!isOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     return () => { 
-      document.body.style.overflow = 'unset'; 
+      document.body.style.overflow = previousOverflow; 
     };
-  }, [isOpen, isPDF]);
+  }, [isOpen]);
 
-  useEffect(() => {
-    if (isOpen && documentId && activeTab === 'content' && !text && !textLoading && !textError) {
-      fetchDocumentText();
-    }
-  }, [isOpen, documentId, activeTab, text, textLoading, textError]);
-
-  useEffect(() => {
-    if (isOpen && fileUrl && isPDF) {
-      fetch(fileUrl, { method: 'GET', headers: { 'Accept': 'application/json' } })
-        .then(async res => {
-          if (res.headers.get('content-type')?.includes('application/json')) {
-            const data = await res.json();
-            throw new Error(data.error || 'File not available');
-          }
-          if (!res.ok) throw new Error(`Failed to load: ${res.status}`);
-          setLoading(false);
-        })
-        .catch(err => {
-          setError(err.message || 'Failed to load PDF');
-          setLoading(false);
-        });
-    } else if (isOpen && !isPDF) {
-      setLoading(false);
-    }
-  }, [isOpen, fileUrl, isPDF]);
-
-  const fetchDocumentText = async () => {
+  const loadDocumentText = useCallback(async () => {
     if (!documentId) return;
-    setTextLoading(true); 
-    setTextError(null);
     try {
       const res = await fetch(`/api/documents?id=${documentId}`);
       const data = await res.json();
@@ -81,6 +49,52 @@ export default function PDFViewerModal({
       setTextError(err instanceof Error ? err.message : 'Failed to fetch document text');
     } finally {
       setTextLoading(false);
+    }
+  }, [documentId]);
+
+  useEffect(() => {
+    if (isOpen && !isPDF && documentId && !text && !textError) {
+      const timeoutId = window.setTimeout(() => {
+        void loadDocumentText();
+      }, 0);
+
+      return () => {
+        window.clearTimeout(timeoutId);
+      };
+    }
+  }, [isOpen, isPDF, documentId, text, textError, loadDocumentText]);
+
+  useEffect(() => {
+    let isCurrent = true;
+
+    if (isOpen && fileUrl && isPDF) {
+      fetch(fileUrl, { method: 'GET', headers: { 'Accept': 'application/json' } })
+        .then(async res => {
+          if (res.headers.get('content-type')?.includes('application/json')) {
+            const data = await res.json();
+            throw new Error(data.error || 'File not available');
+          }
+          if (!res.ok) throw new Error(`Failed to load: ${res.status}`);
+          if (isCurrent) setLoading(false);
+        })
+        .catch(err => {
+          if (!isCurrent) return;
+          setError(err instanceof Error ? err.message : 'Failed to load PDF');
+          setLoading(false);
+        });
+    }
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [isOpen, fileUrl, isPDF]);
+
+  const handleTabChange = (tab: 'preview' | 'content') => {
+    setActiveTab(tab);
+    if (tab === 'content' && documentId && !text && !textLoading && !textError) {
+      setTextLoading(true);
+      setTextError(null);
+      void loadDocumentText();
     }
   };
 
@@ -118,7 +132,7 @@ export default function PDFViewerModal({
               {(['preview', 'content'] as const).map(tab => (
                 <button 
                   key={tab} 
-                  onClick={() => setActiveTab(tab)} 
+                  onClick={() => handleTabChange(tab)} 
                   className={`flex-1 px-4 py-3 text-sm font-medium transition-colors ${
                     activeTab === tab 
                       ? 'text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400 bg-blue-50 dark:bg-blue-900/20' 
@@ -144,7 +158,7 @@ export default function PDFViewerModal({
                     <p className="text-yellow-700 dark:text-yellow-300 mb-4">{error}</p>
                     {documentId && (
                       <button 
-                        onClick={() => setActiveTab('content')} 
+                        onClick={() => handleTabChange('content')} 
                         className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
                       >
                         View Extracted Text Instead

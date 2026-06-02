@@ -11,17 +11,25 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }: Upload
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [inputKey, setInputKey] = useState(0);
 
   useEffect(() => {
     document.body.style.overflow = isOpen ? 'hidden' : 'unset';
-    if (!isOpen) { 
-      setFile(null); 
-      setMessage(null); 
-    }
     return () => { 
       document.body.style.overflow = 'unset'; 
     };
   }, [isOpen]);
+
+  const resetModal = () => {
+    setFile(null);
+    setMessage(null);
+    setInputKey((key) => key + 1);
+  };
+
+  const handleClose = () => {
+    resetModal();
+    onClose();
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -56,16 +64,16 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }: Upload
           text: `File "${data.fileName}" uploaded successfully! Processed ${data.chunks} chunks.`,
         });
         setFile(null);
-        (document.getElementById('upload-file-input') as HTMLInputElement)?.setAttribute('value', '');
+        setInputKey((key) => key + 1);
         setTimeout(() => { 
           onUploadSuccess?.(); 
-          onClose(); 
+          handleClose(); 
         }, 1500);
       } else {
         setMessage({ type: 'error', text: data.error || 'Upload failed' });
       }
-    } catch (error: any) {
-      setMessage({ type: 'error', text: error.message || 'Upload failed' });
+    } catch (error) {
+      setMessage({ type: 'error', text: error instanceof Error ? error.message : 'Upload failed' });
     } finally {
       setUploading(false);
     }
@@ -76,7 +84,7 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }: Upload
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-75 p-4"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
         className="relative bg-white dark:bg-gray-900 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
@@ -87,7 +95,7 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }: Upload
             Upload Document
           </h2>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
             aria-label="Close"
           >
@@ -103,6 +111,7 @@ export default function UploadModal({ isOpen, onClose, onUploadSuccess }: Upload
               Select a file (PDF, DOCX, or TXT)
             </label>
             <input
+              key={inputKey}
               id="upload-file-input"
               type="file"
               accept=".pdf,.docx,.txt"

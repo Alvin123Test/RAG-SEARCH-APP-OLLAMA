@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Navigation from '../components/Navigation';
 import PDFViewerModal from '../components/PDFViewerModal';
 import UploadModal from '../components/UploadModal';
@@ -24,13 +24,8 @@ export default function DocumentsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
 
-  useEffect(() => {
-    fetchDocuments();
-  }, []);
-
-  const fetchDocuments = async () => {
+  const loadDocuments = useCallback(async () => {
     try {
-      setLoading(true);
       const res = await fetch('/api/documents');
       const data = await res.json();
       if (data.error) {
@@ -43,7 +38,22 @@ export default function DocumentsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  const refreshDocuments = useCallback(async () => {
+    setLoading(true);
+    await loadDocuments();
+  }, [loadDocuments]);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      void loadDocuments();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [loadDocuments]);
 
   const formatDate = (s: string) => {
     try {
@@ -233,6 +243,7 @@ export default function DocumentsPage() {
 
         {selectedPDF && (
           <PDFViewerModal 
+            key={selectedPDF.id || selectedPDF.url}
             isOpen={showPDFModal} 
             onClose={() => { 
               setShowPDFModal(false); 
@@ -247,7 +258,7 @@ export default function DocumentsPage() {
         <UploadModal 
           isOpen={showUploadModal} 
           onClose={() => setShowUploadModal(false)} 
-          onUploadSuccess={fetchDocuments} 
+          onUploadSuccess={refreshDocuments} 
         />
       </main>
     </div>
